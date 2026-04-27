@@ -1,6 +1,6 @@
 import os
 from typing import List, Dict, Optional, Callable
-from models import DataModel, ClassifierModel
+from models import DataModel, ClassifierModel, ModelType, get_model_info
 
 
 class MainController:
@@ -103,3 +103,26 @@ class MainController:
 
     def get_image_basename(self, image_path: str) -> str:
         return os.path.basename(image_path)
+
+    def get_current_model_info(self) -> Dict:
+        return self.classifier_model.get_model_info()
+
+    def get_available_models(self) -> Dict:
+        return get_model_info()
+
+    def switch_model(self, model_type: ModelType) -> bool:
+        return self.classifier_model.switch_model(model_type)
+
+    def switch_model_by_name(self, model_name: str) -> bool:
+        model_type_map = {
+            'mobilenet_v2': ModelType.MOBILENET_V2,
+            'efficientnet_b3': ModelType.EFFICIENTNET_B3,
+            'efficientnet_b4': ModelType.EFFICIENTNET_B4,
+            'efficientnet_b5': ModelType.EFFICIENTNET_B5,
+        }
+        
+        model_name_lower = model_name.lower().replace('-', '_')
+        if model_name_lower in model_type_map:
+            return self.switch_model(model_type_map[model_name_lower])
+        
+        raise ValueError(f"未知的模型名称: {model_name}，可用模型: {list(model_type_map.keys())}")
