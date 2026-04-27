@@ -1,18 +1,19 @@
 import sqlite3
 import os
 from datetime import datetime
+from typing import List, Dict, Optional, Tuple
 
 
-class Database:
-    def __init__(self, db_path="fruit_veg.db"):
+class DataModel:
+    def __init__(self, db_path: str = "fruit_veg.db"):
         self.db_path = db_path
-        self.init_db()
+        self._init_db()
 
-    def get_connection(self):
+    def _get_connection(self) -> sqlite3.Connection:
         return sqlite3.connect(self.db_path)
 
-    def init_db(self):
-        conn = self.get_connection()
+    def _init_db(self) -> None:
+        conn = self._get_connection()
         cursor = conn.cursor()
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS recognition_history (
@@ -26,19 +27,21 @@ class Database:
         conn.commit()
         conn.close()
 
-    def add_record(self, image_path, predicted_class, confidence):
-        conn = self.get_connection()
+    def add_record(self, image_path: str, predicted_class: str, confidence: float) -> int:
+        conn = self._get_connection()
         cursor = conn.cursor()
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         cursor.execute('''
             INSERT INTO recognition_history (image_path, predicted_class, confidence, timestamp)
             VALUES (?, ?, ?, ?)
         ''', (image_path, predicted_class, confidence, timestamp))
+        record_id = cursor.lastrowid
         conn.commit()
         conn.close()
+        return record_id
 
-    def get_all_records(self):
-        conn = self.get_connection()
+    def get_all_records(self) -> List[Dict]:
+        conn = self._get_connection()
         cursor = conn.cursor()
         cursor.execute('''
             SELECT id, image_path, predicted_class, confidence, timestamp
@@ -47,10 +50,15 @@ class Database:
         ''')
         records = cursor.fetchall()
         conn.close()
-        return records
+        return [self._record_to_dict(record) for record in records]
 
-    def search_records(self, keyword="", start_date=None, end_date=None):
-        conn = self.get_connection()
+    def search_records(
+        self,
+        keyword: str = "",
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None
+    ) -> List[Dict]:
+        conn = self._get_connection()
         cursor = conn.cursor()
         
         query = '''
@@ -77,18 +85,53 @@ class Database:
         cursor.execute(query, params)
         records = cursor.fetchall()
         conn.close()
-        return records
+        return [self._record_to_dict(record) for record in records]
 
-    def delete_record(self, record_id):
-        conn = self.get_connection()
+    def delete_record(self, record_id: int) -> bool:
+        conn = self._get_connection()
         cursor = conn.cursor()
         cursor.execute('DELETE FROM recognition_history WHERE id = ?', (record_id,))
+        deleted = cursor.rowcount > 0
         conn.commit()
         conn.close()
+        return deleted
 
-    def clear_all_records(self):
-        conn = self.get_connection()
+    def delete_records(self, record_ids: List[int]) -> int:
+        if not record_ids:
+            return 0
+        
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        placeholders = ','.join(['?'] * len(record_ids))
+        cursor.execute(f'DELETE FROM recognition_history WHERE id IN ({placeholders})', record_ids)
+        deleted_count = cursor.rowcount
+        conn.commit()
+        conn.close()
+        return deleted_count
+
+    def clear_all_records(self) -> int:
+        conn = self._get_connection()
         cursor = conn.cursor()
         cursor.execute('DELETE FROM recognition_history')
+        deleted_count = cursor.rowcount
         conn.commit()
         conn.close()
+        return deleted_count
+
+    def get_record_count(self) -> int:
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        cursor.execute('SELECT COUNT(*) FROM recognition_history')
+        count = cursor.fetchone()[0]
+        conn.close()
+        return count
+
+    def _record_to_dict(self, record: Tuple) -> Dict:
+        return {
+            'id': record[0],
+            'image_path': record[1],
+            'predicted_class': record[2],
+            'confidence': record[3],
+            'timestamp': record[4],
+            'confidence_percent': f"{record[3] * 100:.2f}%"
+        }

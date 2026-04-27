@@ -1,12 +1,12 @@
 import sys
 import os
 
-from PyQt5.QtWidgets import QApplication, QMessageBox
+from PyQt5.QtWidgets import QApplication
 from PyQt5.QtGui import QFont
 
-from database import Database
-from classifier import create_classifier
-from main_window import MainWindow
+from models import DataModel, ClassifierModel
+from controllers import MainController
+from views import MainWindow
 
 
 def check_dependencies():
@@ -48,24 +48,40 @@ def main():
         return
     
     try:
-        print("\n正在初始化数据库...")
-        database = Database()
-        print("数据库初始化完成！")
+        print("\n正在初始化数据模型 (DataModel)...")
+        data_model = DataModel()
+        print("数据模型初始化完成！")
     except Exception as e:
-        print(f"数据库初始化失败: {e}")
+        print(f"数据模型初始化失败: {e}")
         return
     
     try:
-        print("\n正在加载图像识别模型...")
-        print("首次运行需要下载预训练模型，请耐心等待...")
-        classifier = create_classifier()
-        print("图像识别模型加载完成！")
+        print("\n正在初始化分类器模型 (ClassifierModel)...")
+        classifier_model = ClassifierModel()
+        print("分类器模型初始化完成！")
+    except Exception as e:
+        print(f"分类器模型初始化失败: {e}")
+        return
+    
+    try:
+        print("\n正在加载预训练模型...")
+        print("首次运行需要下载 MobileNetV2 模型，请耐心等待...")
+        classifier_model.load_model()
+        print("预训练模型加载完成！")
     except Exception as e:
         print(f"\n模型加载失败: {e}")
         print("\n可能的原因:")
         print("1. 网络连接问题 (需要下载预训练模型)")
         print("2. TensorFlow 版本不兼容")
         print("3. 内存不足")
+        return
+    
+    try:
+        print("\n正在创建控制器 (MainController)...")
+        controller = MainController(data_model, classifier_model)
+        print("控制器创建完成！")
+    except Exception as e:
+        print(f"控制器创建失败: {e}")
         return
     
     try:
@@ -77,10 +93,33 @@ def main():
         font = QFont("Microsoft YaHei", 9)
         app.setFont(font)
         
-        window = MainWindow(classifier, database)
+        window = MainWindow()
+        window.set_controller(controller)
         window.show()
         
-        print("系统启动成功！")
+        print("\n系统启动成功！")
+        print("=" * 50)
+        print("\nMVC 架构说明:")
+        print("  ┌─────────────────────────────────────┐")
+        print("  │              View (视图)             │")
+        print("  │         views/main_window.py         │")
+        print("  │         (仅负责 UI 渲染和事件)        │")
+        print("  └───────────────┬─────────────────────┘")
+        print("                  │ 调用")
+        print("                  ▼")
+        print("  ┌─────────────────────────────────────┐")
+        print("  │          Controller (控制器)          │")
+        print("  │      controllers/main_controller.py   │")
+        print("  │      (协调业务逻辑，连接 View 和 Model) │")
+        print("  └───────────────┬─────────────────────┘")
+        print("                  │ 调用")
+        print("                  ▼")
+        print("  ┌─────────────────────────────────────┐")
+        print("  │            Model (模型)               │")
+        print("  │  DataModel: models/data_model.py     │")
+        print("  │  ClassifierModel: models/classifier_  │")
+        print("  │  model.py (数据处理和业务逻辑)         │")
+        print("  └─────────────────────────────────────┘")
         print("=" * 50)
         
         sys.exit(app.exec_())

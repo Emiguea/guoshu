@@ -8,22 +8,27 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import Qt, QSize
 from PyQt5.QtGui import QPixmap, QImage, QFont
-from PIL import Image
+from typing import List, Dict, Optional, Callable
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, classifier, database):
+    def __init__(self):
         super().__init__()
-        self.classifier = classifier
-        self.database = database
-        self.current_image_path = None
-        self.current_results = None
+        self.controller = None
         
         self.setWindowTitle("果蔬分类识别系统")
         self.setGeometry(100, 100, 1200, 800)
         self.setMinimumSize(1000, 700)
         
         self.init_ui()
+
+    def set_controller(self, controller) -> None:
+        self.controller = controller
+        self.controller.set_callbacks(
+            on_start=self._on_recognition_start,
+            on_complete=self._on_recognition_complete,
+            on_error=self._on_recognition_error
+        )
         self.load_history()
 
     def init_ui(self):
@@ -464,12 +469,12 @@ class MainWindow(QMainWindow):
             "图片文件 (*.png *.jpg *.jpeg *.bmp *.gif)"
         )
         
-        if file_path:
-            self.current_image_path = file_path
-            self.display_image(file_path)
-            self.recognize_btn.setEnabled(True)
-            self.status_label.setText(f"已加载图片: {os.path.basename(file_path)}")
-            self.results_table.setRowCount(0)
+        if file_path and self.controller:
+            if self.controller.set_current_image(file_path):
+                self.display_image(file_path)
+                self.recognize_btn.setEnabled(True)
+                self.status_label.setText(f"已加载图片: {self.controller.get_image_basename(file_path)}")
+                self.results_table.setRowCount(0)
 
     def display_image(self, image_path):
         try:
@@ -487,105 +492,116 @@ class MainWindow(QMainWindow):
             self.image_label.setText(f"加载图片失败: {str(e)}")
 
     def recognize_image(self):
-        if not self.current_image_path:
+        if not self.controller:
+            return
+        
+        if not self.controller.get_current_image():
             QMessageBox.warning(self, "警告", "请先导入图片")
             return
         
         try:
-            self.progress_bar.setVisible(True)
-            self.progress_bar.setRange(0, 0)
-            self.status_label.setText("正在识别中...")
-            QApplication.processEvents()
-            
             top_k = self.topk_spinbox.value()
-            results = self.classifier.predict(self.current_image_path, top_k=top_k)
-            self.current_results = results
+            results = self.controller.recognize_image(top_k=top_k)
             
-            self.results_table.setRowCount(len(results))
-            
-            for i, result in enumerate(results):
-                rank_item = QTableWidgetItem(str(i + 1))
-                rank_item.setTextAlignment(Qt.AlignCenter)
-                self.results_table.setItem(i, 0, rank_item)
-                
-                class_item = QTableWidgetItem(result['class_name'])
-                class_item.setTextAlignment(Qt.AlignCenter)
-                self.results_table.setItem(i, 1, class_item)
-                
-                confidence_item = QTableWidgetItem(result['confidence_percent'])
-                confidence_item.setTextAlignment(Qt.AlignCenter)
-                
-                confidence = result['confidence']
-                if confidence >= 0.8:
-                    confidence_item.setForeground(Qt.darkGreen)
-                elif confidence >= 0.5:
-                    confidence_item.setForeground(Qt.darkBlue)
-                else:
-                    confidence_item.setForeground(Qt.darkRed)
-                
-                self.results_table.setItem(i, 2, confidence_item)
-            
-            if results:
-                best_result = results[0]
-                self.database.add_record(
-                    self.current_image_path,
-                    best_result['class_name'],
-                    best_result['confidence']
-                )
-                self.status_label.setText(f"识别完成: {best_result['class_name']} ({best_result['confidence_percent']})")
-            else:
-                self.status_label.setText("未能识别出有效结果")
-            
-            self.progress_bar.setVisible(False)
-            self.load_history()
-            
+        except ValueError as e:
+            QMessageBox.warning(self, "警告", str(e))
+        except FileNotFoundError as e:
+            QMessageBox.warning(self, "警告", str(e))
         except Exception as e:
-            self.progress_bar.setVisible(False)
             QMessageBox.critical(self, "错误", f"识别失败: {str(e)}")
-            self.status_label.setText("识别失败")
+
+    def _on_recognition_start(self):
+        self.progress_bar.setVisible(True)
+        self.progress_bar.setRange(0, 0)
+        self.status_label.setText("正在识别中...")
+        QApplication.processEvents()
+
+    def _on_recognition_complete(self, results: List[Dict]):
+        self.progress_bar.setVisible(False)
+        
+        self.results_table.setRowCount(len(results))
+        
+        for i, result in enumerate(results):
+            rank_item = QTableWidgetItem(str(result['rank']))
+            rank_item.setTextAlignment(Qt.AlignCenter)
+            self.results_table.setItem(i, 0, rank_item)
+            
+            class_item = QTableWidgetItem(result['class_name'])
+            class_item.setTextAlignment(Qt.AlignCenter)
+            self.results_table.setItem(i, 1, class_item)
+            
+            confidence_item = QTableWidgetItem(result['confidence_percent'])
+            confidence_item.setTextAlignment(Qt.AlignCenter)
+            
+            confidence = result['confidence']
+            if confidence >= 0.8:
+                confidence_item.setForeground(Qt.darkGreen)
+            elif confidence >= 0.5:
+                confidence_item.setForeground(Qt.darkBlue)
+            else:
+                confidence_item.setForeground(Qt.darkRed)
+            
+            self.results_table.setItem(i, 2, confidence_item)
+        
+        if results:
+            best_result = results[0]
+            self.status_label.setText(
+                f"识别完成: {best_result['class_name']} ({best_result['confidence_percent']})"
+            )
+        else:
+            self.status_label.setText("未能识别出有效结果")
+        
+        self.load_history()
+
+    def _on_recognition_error(self, error_msg: str):
+        self.progress_bar.setVisible(False)
+        self.status_label.setText("识别失败")
 
     def load_history(self):
+        if not self.controller:
+            return
+        
         try:
-            records = self.database.get_all_records()
+            records = self.controller.get_all_history_records()
             self.display_history_records(records)
         except Exception as e:
             QMessageBox.critical(self, "错误", f"加载历史记录失败: {str(e)}")
 
     def search_history(self):
+        if not self.controller:
+            return
+        
         try:
             keyword = self.keyword_input.text().strip()
             start_date = self.start_date.date().toString("yyyy-MM-dd") if self.start_date.date() else None
             end_date = self.end_date.date().toString("yyyy-MM-dd") if self.end_date.date() else None
             
-            records = self.database.search_records(keyword, start_date, end_date)
+            records = self.controller.search_history_records(keyword, start_date, end_date)
             self.display_history_records(records)
         except Exception as e:
             QMessageBox.critical(self, "错误", f"搜索失败: {str(e)}")
 
-    def display_history_records(self, records):
+    def display_history_records(self, records: List[Dict]):
         self.history_table.setRowCount(len(records))
         
         for i, record in enumerate(records):
-            record_id, image_path, predicted_class, confidence, timestamp = record
-            
-            id_item = QTableWidgetItem(str(record_id))
+            id_item = QTableWidgetItem(str(record['id']))
             id_item.setTextAlignment(Qt.AlignCenter)
             self.history_table.setItem(i, 0, id_item)
             
-            path_item = QTableWidgetItem(image_path)
-            path_item.setToolTip(image_path)
+            path_item = QTableWidgetItem(record['image_path'])
+            path_item.setToolTip(record['image_path'])
             self.history_table.setItem(i, 1, path_item)
             
-            class_item = QTableWidgetItem(predicted_class)
+            class_item = QTableWidgetItem(record['predicted_class'])
             class_item.setTextAlignment(Qt.AlignCenter)
             self.history_table.setItem(i, 2, class_item)
             
-            confidence_percent = f"{confidence * 100:.2f}%"
-            confidence_item = QTableWidgetItem(confidence_percent)
+            confidence_item = QTableWidgetItem(record['confidence_percent'])
             confidence_item.setTextAlignment(Qt.AlignCenter)
             self.history_table.setItem(i, 3, confidence_item)
             
-            time_item = QTableWidgetItem(timestamp)
+            time_item = QTableWidgetItem(record['timestamp'])
             time_item.setTextAlignment(Qt.AlignCenter)
             self.history_table.setItem(i, 4, time_item)
             
@@ -602,18 +618,23 @@ class MainWindow(QMainWindow):
                     background-color: #5a6fd6;
                 }
             """)
-            view_btn.clicked.connect(lambda checked, path=image_path: self.view_history_image(path))
+            view_btn.clicked.connect(
+                lambda checked, path=record['image_path']: self.view_history_image(path)
+            )
             
             self.history_table.setCellWidget(i, 5, view_btn)
         
         self.history_status.setText(f"共 {len(records)} 条记录")
 
-    def view_history_image(self, image_path):
-        if os.path.exists(image_path):
-            self.current_image_path = image_path
+    def view_history_image(self, image_path: str):
+        if not self.controller:
+            return
+        
+        if self.controller.image_exists(image_path):
+            self.controller.set_current_image(image_path)
             self.display_image(image_path)
             self.recognize_btn.setEnabled(True)
-            self.status_label.setText(f"已加载历史图片: {os.path.basename(image_path)}")
+            self.status_label.setText(f"已加载历史图片: {self.controller.get_image_basename(image_path)}")
             self.results_table.setRowCount(0)
         else:
             QMessageBox.warning(self, "警告", f"图片文件不存在: {image_path}")
@@ -626,6 +647,9 @@ class MainWindow(QMainWindow):
             self.view_history_image(image_path)
 
     def delete_selected_records(self):
+        if not self.controller:
+            return
+        
         selected_rows = set()
         for item in self.history_table.selectedItems():
             selected_rows.add(item.row())
@@ -644,18 +668,22 @@ class MainWindow(QMainWindow):
         
         if reply == QMessageBox.Yes:
             try:
-                for row in sorted(selected_rows, reverse=True):
+                record_ids = []
+                for row in selected_rows:
                     id_item = self.history_table.item(row, 0)
                     if id_item:
-                        record_id = int(id_item.text())
-                        self.database.delete_record(record_id)
+                        record_ids.append(int(id_item.text()))
                 
+                deleted_count = self.controller.delete_history_records(record_ids)
                 self.load_history()
-                QMessageBox.information(self, "成功", "记录已删除")
+                QMessageBox.information(self, "成功", f"已删除 {deleted_count} 条记录")
             except Exception as e:
                 QMessageBox.critical(self, "错误", f"删除失败: {str(e)}")
 
     def clear_all_records(self):
+        if not self.controller:
+            return
+        
         reply = QMessageBox.question(
             self,
             "确认清空",
@@ -666,8 +694,8 @@ class MainWindow(QMainWindow):
         
         if reply == QMessageBox.Yes:
             try:
-                self.database.clear_all_records()
+                deleted_count = self.controller.clear_all_history_records()
                 self.load_history()
-                QMessageBox.information(self, "成功", "所有记录已清空")
+                QMessageBox.information(self, "成功", f"已清空 {deleted_count} 条记录")
             except Exception as e:
                 QMessageBox.critical(self, "错误", f"清空失败: {str(e)}")
