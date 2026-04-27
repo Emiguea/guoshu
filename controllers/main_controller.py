@@ -126,3 +126,23 @@ class MainController:
             return self.switch_model(model_type_map[model_name_lower])
         
         raise ValueError(f"未知的模型名称: {model_name}，可用模型: {list(model_type_map.keys())}")
+
+    def get_last_timestamp(self) -> Optional[str]:
+        return self.data_model.get_last_timestamp()
+
+    def get_last_record(self) -> Optional[Dict]:
+        return self.data_model.get_last_record()
+
+    def add_record_with_timestamp(
+        self,
+        image_path: str,
+        predicted_class: str,
+        confidence: float,
+        timestamp: Optional[str] = None
+    ) -> int:
+        return self.data_model.add_record(
+            image_path, 
+            predicted_class, 
+            confidence, 
+            timestamp
+        )

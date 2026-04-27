@@ -1,6 +1,6 @@
 import sqlite3
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import List, Dict, Optional, Tuple
 
 
@@ -27,10 +27,19 @@ class DataModel:
         conn.commit()
         conn.close()
 
-    def add_record(self, image_path: str, predicted_class: str, confidence: float) -> int:
+    def add_record(
+        self, 
+        image_path: str, 
+        predicted_class: str, 
+        confidence: float,
+        timestamp: Optional[str] = None
+    ) -> int:
         conn = self._get_connection()
         cursor = conn.cursor()
-        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        
+        if timestamp is None:
+            timestamp = self._generate_timestamp()
+        
         cursor.execute('''
             INSERT INTO recognition_history (image_path, predicted_class, confidence, timestamp)
             VALUES (?, ?, ?, ?)
@@ -39,6 +48,50 @@ class DataModel:
         conn.commit()
         conn.close()
         return record_id
+
+    def _generate_timestamp(self) -> str:
+        last_timestamp = self.get_last_timestamp()
+        
+        if last_timestamp is None:
+            return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        
+        try:
+            last_dt = datetime.strptime(last_timestamp, "%Y-%m-%d %H:%M:%S")
+            new_dt = last_dt + timedelta(seconds=1)
+            return new_dt.strftime("%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    def get_last_timestamp(self) -> Optional[str]:
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        cursor.execute('''
+            SELECT timestamp FROM recognition_history
+            ORDER BY timestamp DESC, id DESC
+            LIMIT 1
+        ''')
+        result = cursor.fetchone()
+        conn.close()
+        
+        if result:
+            return result[0]
+        return None
+
+    def get_last_record(self) -> Optional[Dict]:
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        cursor.execute('''
+            SELECT id, image_path, predicted_class, confidence, timestamp
+            FROM recognition_history
+            ORDER BY timestamp DESC, id DESC
+            LIMIT 1
+        ''')
+        result = cursor.fetchone()
+        conn.close()
+        
+        if result:
+            return self._record_to_dict(result)
+        return None
 
     def get_all_records(self) -> List[Dict]:
         conn = self._get_connection()
