@@ -183,8 +183,8 @@ def parse_args():
     parser.add_argument(
         '--num-classes',
         type=int,
-        default=100,
-        help='分类类别数量 (默认: 100)'
+        default=None,
+        help='分类类别数量 (可选，不指定则自动从数据目录检测)'
     )
     
     parser.add_argument(
@@ -340,14 +340,14 @@ def show_training_info():
     print()
     print("【使用示例】")
     print()
-    print("1. 完整三阶段训练:")
-    print("   python main.py --train --data-dir ./fruit_dataset --num-classes 50")
+    print("1. 完整三阶段训练 (自动检测类别数):")
+    print("   python main.py --train --data-dir ./fruit_dataset")
     print()
     print("2. 只训练特定阶段:")
     print("   python main.py --train --data-dir ./data --stages frozen partial")
     print()
     print("3. 自定义训练参数:")
-    print("   python main.py --train --data-dir ./data --num-classes 100")
+    print("   python main.py --train --data-dir ./data")
     print("     --batch-size 16 --epochs 10 15 20 --image-size 380")
     print()
     print("4. 禁用对比学习，只使用标签平滑:")
@@ -356,6 +356,10 @@ def show_training_info():
     print()
     print("5. 启用有监督对比损失:")
     print("   python main.py --train --data-dir ./data --supcon")
+    print()
+    print("6. 手动指定类别数 (用于校验):")
+    print("   python main.py --train --data-dir ./fruit_dataset --num-classes 50")
+    print("   注意: 如果检测到的类别数与指定不一致，会显示警告")
     print()
     print("=" * 70)
 
@@ -478,7 +482,6 @@ def run_training(args):
         return
     
     print(f"\n数据目录: {data_dir}")
-    print(f"类别数量: {args.num_classes}")
     print(f"批量大小: {args.batch_size}")
     print(f"图像尺寸: {args.image_size} x {args.image_size}")
     print(f"训练轮数: 冻结={args.epochs[0]}, 部分解冻={args.epochs[1]}, 完全解冻={args.epochs[2]}")
@@ -486,6 +489,8 @@ def run_training(args):
     print(f"对比学习: {'禁用' if args.no_contrastive else '启用 (权重=' + str(args.contrastive_weight) + ')'}")
     print(f"有监督对比损失: {'启用' if args.supcon else '禁用'}")
     print(f"执行阶段: {args.stages}")
+    if args.num_classes is not None:
+        print(f"用户指定类别数: {args.num_classes}")
     
     print("\n" + "-" * 70)
     print("正在加载数据...")
@@ -515,6 +520,11 @@ def run_training(args):
         print(f"  训练样本数: {sample_counts.get('train', '未知')}")
         print(f"  验证样本数: {sample_counts.get('val', '未知')}")
         print(f"  测试样本数: {sample_counts.get('test', '未知')}")
+        
+        if args.num_classes is not None:
+            if args.num_classes != num_classes:
+                print(f"\n⚠️  警告: 用户指定的类别数 ({args.num_classes}) 与实际检测到的类别数 ({num_classes}) 不一致!")
+                print(f"   将使用实际检测到的类别数: {num_classes}")
         
     except Exception as e:
         print(f"\n数据加载失败: {e}")
