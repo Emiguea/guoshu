@@ -3,7 +3,12 @@ from PIL import Image
 from typing import Dict, List, Tuple, Optional
 from dataclasses import dataclass
 from enum import Enum
-import colorsys
+
+try:
+    import cv2
+    HAS_OPENCV = True
+except ImportError:
+    HAS_OPENCV = False
 
 
 class MaturityLevel(Enum):
@@ -438,13 +443,57 @@ class MaturityAnalyzer:
         )
 
     def _rgb_to_hsv(self, img_array: np.ndarray) -> np.ndarray:
-        hsv_image = np.zeros_like(img_array, dtype=np.float32)
-        for i in range(img_array.shape[0]):
-            for j in range(img_array.shape[1]):
-                r, g, b = img_array[i, j] / 255.0
-                h, s, v = colorsys.rgb_to_hsv(r, g, b)
-                hsv_image[i, j] = [h * 180, s * 255, v * 255]
-        return hsv_image
+        if HAS_OPENCV:
+            return self._rgb_to_hsv_opencv(img_array)
+        else:
+            return self._rgb_to_hsv_numpy(img_array)
+
+    def _rgb_to_hsv_opencv(self, img_array: np.ndarray) -> np.ndarray:
+        if img_array.dtype != np.uint8:
+            img_array = img_array.astype(np.uint8)
+        
+        hsv_image = cv2.cvtColor(img_array, cv2.COLOR_RGB2HSV)
+        return hsv_image.astype(np.float32)
+
+    def _rgb_to_hsv_numpy(self, img_array: np.ndarray) -> np.ndarray:
+        rgb = img_array.astype(np.float32) / 255.0
+        
+        r = rgb[:, :, 0]
+        g = rgb[:, :, 1]
+        b = rgb[:, :, 2]
+        
+        max_val = np.maximum(np.maximum(r, g), b)
+        min_val = np.minimum(np.minimum(r, g), b)
+        delta = max_val - min_val
+        
+        h = np.zeros_like(max_val)
+        s = np.zeros_like(max_val)
+        v = max_val
+        
+        nonzero_delta = delta > 1e-10
+        
+        s[nonzero_delta] = delta[nonzero_delta] / max_val[nonzero_delta]
+        
+        max_r = (r == max_val) & nonzero_delta
+        max_g = (g == max_val) & nonzero_delta & ~max_r
+        max_b = (b == max_val) & nonzero_delta & ~max_r & ~max_g
+        
+        h[max_r] = ((g[max_r] - b[max_r]) / delta[max_r]) % 6
+        h[max_g] = ((b[max_g] - r[max_g]) / delta[max_g]) + 2
+        h[max_b] = ((r[max_b] - g[max_b]) / delta[max_b]) + 4
+        
+        h = h * 60.0
+        
+        h[h < 0] += 360.0
+        h = h / 2.0
+        
+        hsv_image = np.stack([
+            h,
+            s * 255.0,
+            v * 255.0
+        ], axis=-1)
+        
+        return hsv_image.astype(np.float32)
 
     def _create_color_mask(self, hsv_image: np.ndarray, 
                            low: Tuple[int, int, int], 
