@@ -4,11 +4,14 @@ from PyQt5.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QFileDialog, QTableWidget, QTableWidgetItem,
     QTabWidget, QGroupBox, QMessageBox, QSplitter, QFrame,
-    QLineEdit, QDateEdit, QHeaderView, QProgressBar, QSpinBox
+    QLineEdit, QDateEdit, QHeaderView, QProgressBar, QSpinBox,
+    QScrollArea, QTextEdit
 )
 from PyQt5.QtCore import Qt, QSize
-from PyQt5.QtGui import QPixmap, QImage, QFont
+from PyQt5.QtGui import QPixmap, QImage, QFont, QColor
 from typing import List, Dict, Optional, Callable
+
+from models import MaturityResult, MaturityLevel
 
 
 class MainWindow(QMainWindow):
@@ -17,8 +20,8 @@ class MainWindow(QMainWindow):
         self.controller = None
         
         self.setWindowTitle("果蔬分类识别系统")
-        self.setGeometry(100, 100, 1200, 800)
-        self.setMinimumSize(1000, 700)
+        self.setGeometry(100, 100, 1400, 900)
+        self.setMinimumSize(1200, 800)
         
         self.init_ui()
 
@@ -27,7 +30,8 @@ class MainWindow(QMainWindow):
         self.controller.set_callbacks(
             on_start=self._on_recognition_start,
             on_complete=self._on_recognition_complete,
-            on_error=self._on_recognition_error
+            on_error=self._on_recognition_error,
+            on_maturity_complete=self._on_maturity_complete
         )
         self.load_history()
 
@@ -86,7 +90,7 @@ class MainWindow(QMainWindow):
         title_label.setFont(QFont("Microsoft YaHei", 18, QFont.Bold))
         title_label.setStyleSheet("color: white;")
         
-        subtitle_label = QLabel("基于深度学习的图像分类识别系统")
+        subtitle_label = QLabel("基于深度学习的图像分类识别系统 | 成熟度检测")
         subtitle_label.setFont(QFont("Microsoft YaHei", 10))
         subtitle_label.setStyleSheet("color: rgba(255, 255, 255, 0.8);")
         
@@ -100,10 +104,14 @@ class MainWindow(QMainWindow):
         widget = QWidget()
         layout = QVBoxLayout(widget)
         
-        splitter = QSplitter(Qt.Horizontal)
+        main_splitter = QSplitter(Qt.Horizontal)
         
-        left_group = QGroupBox("图像预览")
-        left_group.setStyleSheet("""
+        left_widget = QWidget()
+        left_layout = QVBoxLayout(left_widget)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+        
+        image_group = QGroupBox("图像预览")
+        image_group.setStyleSheet("""
             QGroupBox {
                 font-weight: bold;
                 font-size: 14px;
@@ -118,7 +126,7 @@ class MainWindow(QMainWindow):
                 padding: 0 5px 0 5px;
             }
         """)
-        left_layout = QVBoxLayout(left_group)
+        image_layout = QVBoxLayout(image_group)
         
         self.image_label = QLabel()
         self.image_label.setMinimumSize(400, 400)
@@ -182,11 +190,19 @@ class MainWindow(QMainWindow):
         button_layout.addWidget(self.import_btn)
         button_layout.addWidget(self.recognize_btn)
         
-        left_layout.addWidget(self.image_label)
-        left_layout.addLayout(button_layout)
+        image_layout.addWidget(self.image_label)
+        image_layout.addLayout(button_layout)
         
-        right_group = QGroupBox("识别结果")
-        right_group.setStyleSheet("""
+        left_layout.addWidget(image_group)
+        
+        right_widget = QWidget()
+        right_layout = QVBoxLayout(right_widget)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        
+        right_splitter = QSplitter(Qt.Vertical)
+        
+        results_group = QGroupBox("识别结果")
+        results_group.setStyleSheet("""
             QGroupBox {
                 font-weight: bold;
                 font-size: 14px;
@@ -201,7 +217,7 @@ class MainWindow(QMainWindow):
                 padding: 0 5px 0 5px;
             }
         """)
-        right_layout = QVBoxLayout(right_group)
+        results_layout = QVBoxLayout(results_group)
         
         topk_layout = QHBoxLayout()
         topk_label = QLabel("显示前 N 个结果:")
@@ -214,13 +230,13 @@ class MainWindow(QMainWindow):
         topk_layout.addWidget(self.topk_spinbox)
         topk_layout.addStretch()
         
-        right_layout.addLayout(topk_layout)
+        results_layout.addLayout(topk_layout)
         
         self.results_table = QTableWidget()
         self.results_table.setColumnCount(3)
         self.results_table.setHorizontalHeaderLabels(["排名", "分类结果", "置信度"])
         self.results_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.results_table.setMinimumWidth(400)
+        self.results_table.setMinimumHeight(150)
         self.results_table.setStyleSheet("""
             QTableWidget {
                 border: 1px solid #e0e0e0;
@@ -241,7 +257,7 @@ class MainWindow(QMainWindow):
         self.results_table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.results_table.setSelectionBehavior(QTableWidget.SelectRows)
         
-        right_layout.addWidget(self.results_table)
+        results_layout.addWidget(self.results_table)
         
         self.progress_bar = QProgressBar()
         self.progress_bar.setVisible(False)
@@ -256,17 +272,143 @@ class MainWindow(QMainWindow):
                 border-radius: 3px;
             }
         """)
-        right_layout.addWidget(self.progress_bar)
+        results_layout.addWidget(self.progress_bar)
         
         self.status_label = QLabel("就绪")
         self.status_label.setStyleSheet("color: #666; font-size: 12px;")
-        right_layout.addWidget(self.status_label)
+        results_layout.addWidget(self.status_label)
         
-        splitter.addWidget(left_group)
-        splitter.addWidget(right_group)
-        splitter.setSizes([500, 500])
+        right_splitter.addWidget(results_group)
         
-        layout.addWidget(splitter)
+        maturity_group = QGroupBox("🍎 成熟度与新鲜度分析")
+        maturity_group.setStyleSheet("""
+            QGroupBox {
+                font-weight: bold;
+                font-size: 14px;
+                border: 2px solid #e0e0e0;
+                border-radius: 6px;
+                margin-top: 10px;
+                padding-top: 10px;
+            }
+            QGroupBox::title {
+                subcontrol-origin: margin;
+                left: 10px;
+                padding: 0 5px 0 5px;
+            }
+        """)
+        maturity_layout = QVBoxLayout(maturity_group)
+        
+        maturity_header_layout = QHBoxLayout()
+        
+        self.maturity_status_label = QLabel("成熟度状态: 待分析")
+        self.maturity_status_label.setFont(QFont("Microsoft YaHei", 14, QFont.Bold))
+        self.maturity_status_label.setStyleSheet("color: #666;")
+        
+        self.maturity_confidence_label = QLabel("置信度: -")
+        self.maturity_confidence_label.setStyleSheet("color: #888; font-size: 12px;")
+        
+        maturity_header_layout.addWidget(self.maturity_status_label)
+        maturity_header_layout.addStretch()
+        maturity_header_layout.addWidget(self.maturity_confidence_label)
+        
+        maturity_layout.addLayout(maturity_header_layout)
+        
+        details_group = QGroupBox("分析详情")
+        details_group.setStyleSheet("""
+            QGroupBox {
+                font-weight: normal;
+                font-size: 12px;
+                border: 1px solid #d0d0d0;
+                border-radius: 4px;
+                margin-top: 5px;
+                padding-top: 5px;
+            }
+            QGroupBox::title {
+                subcontrol-origin: margin;
+                left: 10px;
+                padding: 0 3px 0 3px;
+            }
+        """)
+        details_layout = QVBoxLayout(details_group)
+        
+        self.maturity_details_text = QTextEdit()
+        self.maturity_details_text.setReadOnly(True)
+        self.maturity_details_text.setMinimumHeight(100)
+        self.maturity_details_text.setStyleSheet("""
+            QTextEdit {
+                border: none;
+                background-color: #fafafa;
+                font-size: 13px;
+                line-height: 1.6;
+            }
+        """)
+        self.maturity_details_text.setPlaceholderText("识别后将显示成熟度分析详情...")
+        
+        details_layout.addWidget(self.maturity_details_text)
+        maturity_layout.addWidget(details_group)
+        
+        suggestions_group = QGroupBox("💡 建议与提示")
+        suggestions_group.setStyleSheet("""
+            QGroupBox {
+                font-weight: normal;
+                font-size: 12px;
+                border: 1px solid #d0d0d0;
+                border-radius: 4px;
+                margin-top: 5px;
+                padding-top: 5px;
+            }
+            QGroupBox::title {
+                subcontrol-origin: margin;
+                left: 10px;
+                padding: 0 3px 0 3px;
+            }
+        """)
+        suggestions_layout = QVBoxLayout(suggestions_group)
+        
+        self.suggestions_text = QTextEdit()
+        self.suggestions_text.setReadOnly(True)
+        self.suggestions_text.setMinimumHeight(80)
+        self.suggestions_text.setStyleSheet("""
+            QTextEdit {
+                border: none;
+                background-color: #f0f9ff;
+                font-size: 13px;
+                line-height: 1.6;
+            }
+        """)
+        self.suggestions_text.setPlaceholderText("识别后将显示食用建议...")
+        
+        suggestions_layout.addWidget(self.suggestions_text)
+        maturity_layout.addWidget(suggestions_group)
+        
+        self.eat_within_label = QLabel("")
+        self.eat_within_label.setAlignment(Qt.AlignCenter)
+        self.eat_within_label.setStyleSheet("""
+            QLabel {
+                background-color: #fff3cd;
+                border: 1px solid #ffecb5;
+                border-radius: 4px;
+                padding: 10px;
+                font-weight: bold;
+                font-size: 14px;
+                color: #856404;
+            }
+        """)
+        self.eat_within_label.setVisible(False)
+        
+        maturity_layout.addWidget(self.eat_within_label)
+        
+        right_splitter.addWidget(maturity_group)
+        
+        right_splitter.setSizes([200, 400])
+        
+        right_layout.addWidget(right_splitter)
+        
+        main_splitter.addWidget(left_widget)
+        main_splitter.addWidget(right_widget)
+        main_splitter.setSizes([500, 700])
+        
+        layout.addWidget(main_splitter)
         
         return widget
 
@@ -475,6 +617,17 @@ class MainWindow(QMainWindow):
                 self.recognize_btn.setEnabled(True)
                 self.status_label.setText(f"已加载图片: {self.controller.get_image_basename(file_path)}")
                 self.results_table.setRowCount(0)
+                self._clear_maturity_display()
+
+    def _clear_maturity_display(self):
+        self.maturity_status_label.setText("成熟度状态: 待分析")
+        self.maturity_status_label.setStyleSheet("color: #666;")
+        self.maturity_confidence_label.setText("置信度: -")
+        self.maturity_details_text.clear()
+        self.maturity_details_text.setPlaceholderText("识别后将显示成熟度分析详情...")
+        self.suggestions_text.clear()
+        self.suggestions_text.setPlaceholderText("识别后将显示食用建议...")
+        self.eat_within_label.setVisible(False)
 
     def display_image(self, image_path):
         try:
@@ -552,6 +705,82 @@ class MainWindow(QMainWindow):
             self.status_label.setText("未能识别出有效结果")
         
         self.load_history()
+
+    def _on_maturity_complete(self, result: MaturityResult):
+        self._display_maturity_result(result)
+
+    def _display_maturity_result(self, result: MaturityResult):
+        maturity_color = {
+            MaturityLevel.UNRIPE: "#3b82f6",
+            MaturityLevel.RIPE: "#10b981",
+            MaturityLevel.OVERRIPE: "#f59e0b",
+            MaturityLevel.SPOILED: "#ef4444",
+        }
+        
+        maturity_emoji = {
+            MaturityLevel.UNRIPE: "🌱",
+            MaturityLevel.RIPE: "✅",
+            MaturityLevel.OVERRIPE: "⚠️",
+            MaturityLevel.SPOILED: "🚫",
+        }
+        
+        color = maturity_color.get(result.maturity_level, "#666")
+        emoji = maturity_emoji.get(result.maturity_level, "")
+        
+        self.maturity_status_label.setText(
+            f"{emoji} 成熟度状态: {result.maturity_level.value}"
+        )
+        self.maturity_status_label.setStyleSheet(f"color: {color}; font-weight: bold;")
+        
+        confidence_percent = result.confidence * 100
+        self.maturity_confidence_label.setText(f"置信度: {confidence_percent:.1f}%")
+        
+        details_text = f"<h3 style='margin: 0 0 10px 0; color: #667eea;'>{result.fruit_name}</h3>"
+        details_text += f"<p style='margin: 5px 0;'><strong>表皮状况:</strong> {result.texture_analysis.spot_description}</p>"
+        details_text += f"<p style='margin: 5px 0;'><strong>黑斑/瑕疵占比:</strong> {result.texture_analysis.spot_ratio:.1f}%</p>"
+        details_text += f"<p style='margin: 5px 0;'><strong>表皮颜色分析:</strong> "
+        
+        color_ratios = result.color_analysis.color_ratios
+        main_colors = []
+        for color_name, ratio in color_ratios.items():
+            if ratio > 5:
+                main_colors.append(f"{color_name} ({ratio:.1f}%)")
+        details_text += f"{', '.join(main_colors[:3]) if main_colors else '无法识别主要颜色'}</p>"
+        
+        details_text += f"<p style='margin: 5px 0;'><strong>详细描述:</strong> {result.detailed_description}</p>"
+        
+        self.maturity_details_text.setHtml(details_text)
+        
+        suggestions_text = "<p style='margin: 0 0 10px 0;'><strong>📋 建议:</strong></p>"
+        suggestions_text += "<ul style='margin: 0; padding-left: 20px;'>"
+        for suggestion in result.suggestions:
+            suggestions_text += f"<li style='margin: 5px 0;'>{suggestion}</li>"
+        suggestions_text += "</ul>"
+        
+        self.suggestions_text.setHtml(suggestions_text)
+        
+        if result.eat_within_days is not None and result.eat_within_days > 0:
+            if result.eat_within_days == 1:
+                self.eat_within_label.setText(f"⏰ 建议在 {result.eat_within_days} 天内食用")
+            else:
+                self.eat_within_label.setText(f"⏰ 建议在 {result.eat_within_days} 天内食用")
+            self.eat_within_label.setVisible(True)
+        elif result.maturity_level == MaturityLevel.SPOILED:
+            self.eat_within_label.setText("🚫 已变质，不建议食用")
+            self.eat_within_label.setStyleSheet("""
+                QLabel {
+                    background-color: #f8d7da;
+                    border: 1px solid #f5c6cb;
+                    border-radius: 4px;
+                    padding: 10px;
+                    font-weight: bold;
+                    font-size: 14px;
+                    color: #721c24;
+                }
+            """)
+            self.eat_within_label.setVisible(True)
+        else:
+            self.eat_within_label.setVisible(False)
 
     def _on_recognition_error(self, error_msg: str):
         self.progress_bar.setVisible(False)
@@ -636,6 +865,7 @@ class MainWindow(QMainWindow):
             self.recognize_btn.setEnabled(True)
             self.status_label.setText(f"已加载历史图片: {self.controller.get_image_basename(image_path)}")
             self.results_table.setRowCount(0)
+            self._clear_maturity_display()
         else:
             QMessageBox.warning(self, "警告", f"图片文件不存在: {image_path}")
 

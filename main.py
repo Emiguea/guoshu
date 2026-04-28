@@ -13,7 +13,9 @@ from models import (
     FocalLoss,
     BinaryFocalLoss,
     CategoricalFocalLoss,
-    get_focal_loss
+    get_focal_loss,
+    MaturityAnalyzer,
+    FRUIT_MATURITY_RULES,
 )
 from controllers import MainController
 from views import MainWindow
@@ -45,6 +47,11 @@ def check_dependencies():
     except ImportError:
         missing_dependencies.append("numpy")
     
+    try:
+        import sklearn
+    except ImportError:
+        missing_dependencies.append("scikit-learn")
+    
     return missing_dependencies
 
 
@@ -58,6 +65,18 @@ def parse_args():
   efficientnet_b3 - 平衡速度和精度，输入尺寸 300x300
   efficientnet_b4 - 高精度模型 (默认)，输入尺寸 380x380
   efficientnet_b5 - 最高精度模型，输入尺寸 456x456
+
+关于成熟度检测:
+  系统支持对识别出的果蔬进行成熟度与新鲜度分析，包括：
+  - 表皮色泽分布分析（颜色比例、亮度、饱和度）
+  - 质地纹理分析（对比度、均匀度、粗糙度）
+  - 黑斑/瑕疵占比计算
+  - 四级成熟度判断：未熟/可食/过熟/变质
+  - 个性化食用建议和保存期限提示
+
+支持的果蔬（带专用成熟度规则）:
+  香蕉、苹果、橙子、草莓、西瓜、葡萄
+  （其他果蔬使用通用规则）
 
 关于 Focal Loss:
   Focal Loss 主要用于训练阶段，解决类别不平衡问题。
@@ -78,6 +97,12 @@ def parse_args():
         '--list-models',
         action='store_true',
         help='列出所有可用的模型'
+    )
+    
+    parser.add_argument(
+        '--list-fruits',
+        action='store_true',
+        help='列出支持专用成熟度规则的果蔬'
     )
     
     parser.add_argument(
@@ -153,6 +178,34 @@ def show_available_models():
     print("=" * 60)
 
 
+def show_supported_fruits():
+    print("=" * 60)
+    print("支持专用成熟度规则的果蔬")
+    print("=" * 60)
+    print()
+    print("【支持专用规则的果蔬】")
+    for fruit in FRUIT_MATURITY_RULES.keys():
+        print(f"  ✓ {fruit}")
+    print()
+    print("【成熟度等级】")
+    print("  🌱 未熟 - 尚未成熟，建议放置等待")
+    print("  ✅ 可食 - 最佳食用时期")
+    print("  ⚠️ 过熟 - 已过最佳时期，建议尽快食用")
+    print("  🚫 变质 - 已变质，不建议食用")
+    print()
+    print("【分析维度】")
+    print("  • 表皮色泽分布分析")
+    print("  • 质地纹理分析")
+    print("  • 黑斑/瑕疵占比计算")
+    print("  • 个性化食用建议")
+    print("  • 保存期限提示")
+    print()
+    print("【说明】")
+    print("  其他果蔬将使用通用成熟度规则进行分析，")
+    print("  分析结果仅供参考。")
+    print("=" * 60)
+
+
 def get_model_type_from_arg(model_arg: str) -> ModelType:
     model_map = {
         'mobilenet_v2': ModelType.MOBILENET_V2,
@@ -168,6 +221,10 @@ def main():
     
     if args.list_models:
         show_available_models()
+        return
+    
+    if args.list_fruits:
+        show_supported_fruits()
         return
     
     if args.focal_loss_info:
@@ -205,6 +262,14 @@ def main():
         return
     
     try:
+        print("\n正在初始化成熟度分析器 (MaturityAnalyzer)...")
+        maturity_analyzer = MaturityAnalyzer()
+        print(f"成熟度分析器初始化完成！支持 {len(FRUIT_MATURITY_RULES)} 种果蔬的专用规则")
+    except Exception as e:
+        print(f"成熟度分析器初始化失败: {e}")
+        return
+    
+    try:
         print("\n正在加载预训练模型...")
         print("首次运行需要下载模型权重，请耐心等待...")
         classifier_model.load_model()
@@ -220,7 +285,7 @@ def main():
     
     try:
         print("\n正在创建控制器 (MainController)...")
-        controller = MainController(data_model, classifier_model)
+        controller = MainController(data_model, classifier_model, maturity_analyzer)
         print("控制器创建完成！")
     except Exception as e:
         print(f"控制器创建失败: {e}")
@@ -247,6 +312,8 @@ def main():
         print(f"  模型名称: {model_info['name']}")
         print(f"  输入尺寸: {model_info['input_size'][0]} x {model_info['input_size'][1]}")
         print(f"  模型描述: {model_info['description']}")
+        print(f"\n成熟度检测: 已启用")
+        print(f"  支持专用规则的果蔬: {', '.join(FRUIT_MATURITY_RULES.keys())}")
         print("\nMVC 架构说明:")
         print("  ┌─────────────────────────────────────────┐")
         print("  │              View (视图)                │")
@@ -266,13 +333,16 @@ def main():
         print("  │            Model (模型)                  │")
         print("  │  DataModel: models/data_model.py        │")
         print("  │  ClassifierModel: models/classifier_    │")
-        print("  │  model.py (数据处理和业务逻辑)            │")
+        print("  │  model.py (图像分类)                      │")
+        print("  │  MaturityAnalyzer: models/maturity_     │")
+        print("  │  analyzer.py (成熟度与新鲜度分析)         │")
         print("  │  FocalLoss: models/losses.py            │")
         print("  │  (损失函数，用于训练/微调)                │")
         print("  └─────────────────────────────────────────┘")
         print("=" * 60)
         print("\n提示:")
         print("  • 查看可用模型: python main.py --list-models")
+        print("  • 查看支持果蔬: python main.py --list-fruits")
         print("  • 查看 Focal Loss 信息: python main.py --focal-loss-info")
         print("  • 切换模型: python main.py -m <模型ID>")
         print("=" * 60)

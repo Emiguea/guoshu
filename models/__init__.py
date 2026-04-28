@@ -13,6 +13,15 @@ from .losses import (
     CategoricalFocalLoss,
     get_focal_loss
 )
+from .maturity_analyzer import (
+    MaturityAnalyzer,
+    MaturityLevel,
+    MaturityResult,
+    ColorAnalysisResult,
+    TextureAnalysisResult,
+    create_maturity_analyzer,
+    FRUIT_MATURITY_RULES,
+)
 
 __all__ = [
     'DataModel',
@@ -25,5 +34,12 @@ __all__ = [
     'FocalLoss',
     'BinaryFocalLoss',
     'CategoricalFocalLoss',
-    'get_focal_loss'
+    'get_focal_loss',
+    'MaturityAnalyzer',
+    'MaturityLevel',
+    'MaturityResult',
+    'ColorAnalysisResult',
+    'TextureAnalysisResult',
+    'create_maturity_analyzer',
+    'FRUIT_MATURITY_RULES',
 ]
